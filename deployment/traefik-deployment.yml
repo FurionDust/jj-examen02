@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik
+  namespace: furiondust-dev
+  labels:
+    app: traefik
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: traefik
+  template:
+    metadata:
+      labels:
+        app: traefik
+      annotations:
+        # Anotación necesaria para OpenShift
+        openshift.io/scc: anyuid
+    spec:
+      containers:
+        - name: traefik
+          image: traefik:3.6.6
+          args:
+            - "--api.insecure=true"
+            - "--api.dashboard=true"
+            - "--providers.consulCatalog=true"
+            - "--providers.consulCatalog.refreshInterval=5s"
+            - "--providers.consulCatalog.exposedByDefault=true"
+            - "--providers.consulCatalog.endpoint.address=consul:8500"
+            - "--providers.consulCatalog.prefix=traefik"
+            - "--entrypoints.http.address=:8888"
+            - "--entrypoints.todo.address=:9999"  # Entrypoint específico para tu app
+            - "--log.level=DEBUG"  # Para ver logs detallados
+          ports:
+            - name: http
+              containerPort: 8888
+              protocol: TCP
+            - name: todo
+              containerPort: 9999
+              protocol: TCP
+            - name: admin
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          env:
+            - name: CONSUL_HTTP_ADDR
+              value: "consul:8500"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: furiondust-dev
+  labels:
+    app: traefik
+spec:
+  selector:
+    app: traefik
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8888
+      protocol: TCP
+    - name: todo
+      port: 9999
+      targetPort: 9999
+      protocol: TCP
+    - name: admin
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: traefik-dashboard
+  namespace: furiondust-dev
+  labels:
+    app: traefik
+spec:
+  to:
+    kind: Service
+    name: traefik
+  port:
+    targetPort: admin
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: traefik-todo
+  namespace: furiondust-dev
+  labels:
+    app: traefik
+spec:
+  to:
+    kind: Service
+    name: traefik
+  port:
+    targetPort: todo
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
